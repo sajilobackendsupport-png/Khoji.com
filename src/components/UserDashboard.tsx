@@ -149,13 +149,32 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
   const [isAutoWalking, setIsAutoWalking] = useState(false);
   const autoWalkIntervalRef = useRef<any>(null);
 
-  // Subscribe to real-time site configuration from Firebase
+  const [resolvedNotice, setResolvedNotice] = useState<string | null>(
+    (user as any).resolvedMessage || null
+  );
+
+  // Subscribe to real-time site configuration from Firebase & user document updates
   useEffect(() => {
     const unsub = subscribeSiteConfig((cfg) => {
       setSiteConfig(cfg);
     });
-    return unsub;
-  }, []);
+
+    const userRef = doc(db, "users", user.uid);
+    const unsubUser = onSnapshot(userRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() as UserProfile;
+        if (data.status) setStatus(data.status);
+        if ((data as any).resolvedNotification && (data as any).resolvedMessage) {
+          setResolvedNotice((data as any).resolvedMessage);
+        }
+      }
+    });
+
+    return () => {
+      unsub();
+      unsubUser();
+    };
+  }, [user.uid]);
 
   // Initial Real GPS Acquisition & continuous watcher setup
   useEffect(() => {
@@ -742,6 +761,22 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
           <span className="text-[9px] uppercase font-mono px-2 py-0.5 rounded bg-black/20 text-white">
             Broadcast
           </span>
+        </div>
+      )}
+
+      {/* Resolved Notification Banner */}
+      {resolvedNotice && (
+        <div className="bg-emerald-600 text-white py-3 px-4 text-xs font-bold flex items-center justify-between gap-3 shadow-md animate-fadeIn">
+          <div className="flex items-center gap-2 max-w-7xl mx-auto flex-1 justify-center text-center">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-200" />
+            <span>{resolvedNotice}</span>
+          </div>
+          <button
+            onClick={() => setResolvedNotice(null)}
+            className="px-2.5 py-1 bg-black/20 hover:bg-black/30 text-white rounded text-[10px] font-bold transition cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

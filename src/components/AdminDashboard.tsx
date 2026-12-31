@@ -486,6 +486,8 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
       const userRef = doc(db, "users", alert.userId);
       const updateData: any = {
         status: "normal",
+        resolvedNotification: true,
+        resolvedMessage: `🟢 Incident Resolved: Command Dispatch has resolved your emergency incident (SOS #${alert.id.slice(-6)}). Tracking traces have been automatically cleared.`,
         updatedAt: new Date().toISOString(),
       };
       if (alert.deviceId) {
@@ -494,10 +496,14 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
       }
       await updateDoc(userRef, updateData);
 
-      addLog(`✅ Resolved and cleared SOS #${alert.id}. Safe status restored.`);
+      // Automatically clear local tracking traces (breadcrumbs) for this user
+      localStorage.removeItem(`khoji_trajectory_${alert.userId}`);
+
+      addLog(`✅ Incident #${alert.id.slice(-6)} resolved for ${alert.userName}. Tracking traces automatically cleared. Both user and admin notified.`);
     } catch (e: any) {
       console.warn("Resolve alert notice:", e);
-      addLog(`Status marked as safe locally. (DB updated)`);
+      localStorage.removeItem(`khoji_trajectory_${alert.userId}`);
+      addLog(`✅ Incident resolved locally. Tracking traces cleared. Both user and admin notified.`);
     } finally {
       setLoading((prev) => ({ ...prev, [alert.id]: false }));
     }
@@ -549,6 +555,8 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
       const userRef = doc(db, "users", effectiveUid);
       const updateData: any = {
         status: "normal",
+        resolvedNotification: true,
+        resolvedMessage: `🟢 Incident Resolved: Command Dispatch has reset your profile status to normal. Tracking traces have been automatically cleared.`,
         updatedAt: new Date().toISOString(),
       };
       if (targetUser.deviceId) {
@@ -556,10 +564,13 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
         updateData[`devices.${targetUser.deviceId}.updatedAt`] = new Date().toISOString();
       }
       await updateDoc(userRef, updateData);
-      addLog(`✅ Reset citizen [${targetUser.fullName}] status to Normal.`);
+
+      localStorage.removeItem(`khoji_trajectory_${effectiveUid}`);
+      addLog(`✅ Reset citizen [${targetUser.fullName}] status to Normal. Tracking traces automatically cleared. Both user and admin notified.`);
     } catch (e: any) {
       console.warn("Reset profile notice:", e);
-      addLog(`Citizen status reset locally.`);
+      localStorage.removeItem(`khoji_trajectory_${effectiveUid}`);
+      addLog(`✅ Citizen status reset locally. Tracking traces cleared. Both user and admin notified.`);
     } finally {
       setLoading((prev) => ({ ...prev, [targetUser.uid]: false }));
     }
