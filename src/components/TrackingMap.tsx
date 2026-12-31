@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import L from "leaflet";
-import { UserProfile, EmergencyAlert, LocationBreadcrumb } from "../types";
+import { UserProfile, EmergencyAlert, LocationBreadcrumb, MapQuickRegion } from "../types";
 import {
   calculateBearing,
   getCompassDirection,
   estimateSpeedKmH,
   formatCoordinates,
+  extractUserCoordinates,
 } from "../utils/geoUtils";
 import {
   Compass,
@@ -21,6 +22,8 @@ import {
   Layers,
   Maximize2,
   MousePointer,
+  Map as MapIcon,
+  Target,
 } from "lucide-react";
 
 interface TrackingMapProps {
@@ -38,6 +41,7 @@ interface TrackingMapProps {
   locationSource?: string;
   address?: string;
   onSimulateMove?: (newLat: number, newLng: number, heading: number, speed: number) => void;
+  quickRegions?: MapQuickRegion[];
 }
 
 export default function TrackingMap({
@@ -55,6 +59,7 @@ export default function TrackingMap({
   locationSource = "gps-high",
   address,
   onSimulateMove,
+  quickRegions = [],
 }: TrackingMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -219,9 +224,11 @@ export default function TrackingMap({
   // 2. Track breadcrumbs for multi-user mode
   useEffect(() => {
     users.forEach((u) => {
-      if (!u.lastLocation) return;
-      const { lat, lng, timestamp } = u.lastLocation;
-      const history = trajectoryHistoryRef.current[u.uid] || [];
+      const userLoc = extractUserCoordinates(u, emergencies);
+      if (!userLoc) return;
+      const { lat, lng, timestamp } = userLoc;
+      const uidKey = u.uid;
+      const history = trajectoryHistoryRef.current[uidKey] || [];
 
       const lastPoint = history[history.length - 1];
       if (
@@ -229,14 +236,14 @@ export default function TrackingMap({
         Math.abs(lastPoint.lat - lat) > 0.00001 ||
         Math.abs(lastPoint.lng - lng) > 0.00001
       ) {
-        let heading = u.lastLocation.heading;
-        let speed = u.lastLocation.speed;
+        let heading = userLoc.heading;
+        let speed = userLoc.speed;
 
         if (lastPoint) {
-          if (heading === undefined || heading === null) {
+          if (heading === undefined || heading === null || heading === 0) {
             heading = calculateBearing(lastPoint.lat, lastPoint.lng, lat, lng);
           }
-          if (speed === undefined || speed === null) {
+          if (speed === undefined || speed === null || speed === 0) {
             speed = estimateSpeedKmH(
               lastPoint.lat,
               lastPoint.lng,
@@ -260,45 +267,114 @@ export default function TrackingMap({
         };
 
         const updatedHistory = [...history, newPoint].slice(-40);
-        trajectoryHistoryRef.current[u.uid] = updatedHistory;
+        trajectoryHistoryRef.current[uidKey] = updatedHistory;
+        if ((u as any).realUid) {
+          trajectoryHistoryRef.current[(u as any).realUid] = updatedHistory;
+        }
 
-        if (selectedUser?.uid === u.uid) {
+        const isThisSelected =
+          selectedUser?.uid === u.uid ||
+          (selectedUser && (u as any).realUid === selectedUser.uid) ||
+          (selectedUser && (selectedUser as any).realUid === u.uid);
+
+        if (isThisSelected) {
           setActiveBearing(heading || 0);
           setActiveSpeed(speed || 0);
         }
       }
     });
-  }, [users, selectedUser]);
+  }, [users, selectedUser, emergencies]);
 
-  // 3. Center/Follow logic
+  // 3. Center and Zoom Camera smoothly when a user or emergency is actively selected
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (simulateLocation) {
+    if (selectedUser) {
+      const userLoc = extractUserCoordinates(selectedUser, emergencies);
+      if (userLoc) {
+        const { lat, lng } = userLoc;
+        // Fly smoothly to target with higher zoom
+        map.flyTo([lat, lng], 16, { animate: true, duration: 0.9 });
+        setAutoFollow(true);
+
+        // Auto open popup after flight completes
+        setTimeout(() => {
+          const markerKey = `user-${selectedUser.uid}`;
+          const targetMarker =
+            markersRef.current[markerKey] ||
+            ( (selectedUser as any).realUid ? markersRef.current[`user-${(selectedUser as any).realUid}`] : null ) ||
+            Object.entries(markersRef.current).find(([k]) =>
+              k.includes(selectedUser.uid) || ((selectedUser as any).realUid && k.includes((selectedUser as any).realUid))
+            )?.[1];
+
+          if (targetMarker) {
+            try {
+              targetMarker.openPopup();
+            } catch {}
+          }
+        }, 500);
+
+        const history =
+          trajectoryHistoryRef.current[selectedUser.uid] ||
+          ((selectedUser as any).realUid ? trajectoryHistoryRef.current[(selectedUser as any).realUid] : []) ||
+          [];
+        if (history.length > 0) {
+          const latest = history[history.length - 1];
+          setActiveBearing(latest.heading || 0);
+          setActiveSpeed(latest.speed || 0);
+        } else if (userLoc.heading !== undefined) {
+          setActiveBearing(userLoc.heading);
+          setActiveSpeed(userLoc.speed || 0);
+        }
+      }
+    } else if (selectedEmergency?.location) {
+      const { lat, lng } = selectedEmergency.location;
+      map.flyTo([lat, lng], 16, { animate: true, duration: 0.9 });
+      setTimeout(() => {
+        const emMarker = markersRef.current[`emergency-${selectedEmergency.id}`];
+        if (emMarker) {
+          try {
+            emMarker.openPopup();
+          } catch {}
+        }
+      }, 500);
+    } else if (simulateLocation) {
       if (autoFollow) {
         map.panTo([simulateLocation.lat, simulateLocation.lng], {
           animate: true,
           duration: 0.6,
         });
       }
-    } else if (selectedUser?.lastLocation) {
-      const { lat, lng } = selectedUser.lastLocation;
-      if (autoFollow) {
-        map.panTo([lat, lng], { animate: true, duration: 0.8 });
-      }
-
-      const history = trajectoryHistoryRef.current[selectedUser.uid] || [];
-      if (history.length > 0) {
-        const latest = history[history.length - 1];
-        setActiveBearing(latest.heading || 0);
-        setActiveSpeed(latest.speed || 0);
-      }
-    } else if (selectedEmergency?.location) {
-      const { lat, lng } = selectedEmergency.location;
-      map.setView([lat, lng], 16, { animate: true, duration: 1 });
     }
-  }, [selectedUser, selectedEmergency, simulateLocation, autoFollow]);
+  }, [selectedUser, selectedEmergency]);
+
+  // 3b. Continuous Auto-Follow tracking as coordinates stream in real time
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !autoFollow) return;
+
+    if (simulateLocation) {
+      map.panTo([simulateLocation.lat, simulateLocation.lng], {
+        animate: true,
+        duration: 0.5,
+      });
+    } else if (selectedUser) {
+      const userLoc = extractUserCoordinates(selectedUser, emergencies);
+      if (userLoc) {
+        map.panTo([userLoc.lat, userLoc.lng], {
+          animate: true,
+          duration: 0.5,
+        });
+      }
+    }
+  }, [
+    simulateLocation?.lat,
+    simulateLocation?.lng,
+    selectedUser?.lastLocation?.lat,
+    selectedUser?.lastLocation?.lng,
+    autoFollow,
+  ]);
 
     // 4. Render or Smoothly Update Current User Pin (from simulateLocation / Real GPS)
   useEffect(() => {
@@ -468,14 +544,22 @@ export default function TrackingMap({
 
     // 2. Draw Users with Directional Pointer
     users.forEach((user) => {
-      if (!user.lastLocation) return;
-      const { lat, lng, accuracy } = user.lastLocation;
-      const isSelected = selectedUser?.uid === user.uid;
+      const userLoc = extractUserCoordinates(user, emergencies);
+      if (!userLoc) return;
+      const { lat, lng, accuracy } = userLoc;
+      const isSelected =
+        selectedUser?.uid === user.uid ||
+        (selectedUser && (user as any).realUid === selectedUser.uid) ||
+        (selectedUser && (selectedUser as any).realUid === user.uid) ||
+        (selectedUser && (user as any).realUid && (selectedUser as any).realUid === (user as any).realUid);
 
-      const history = trajectoryHistoryRef.current[user.uid] || [];
+      const history =
+        trajectoryHistoryRef.current[user.uid] ||
+        ((user as any).realUid ? trajectoryHistoryRef.current[(user as any).realUid] : []) ||
+        [];
       const heading =
-        user.lastLocation.heading !== undefined
-          ? user.lastLocation.heading
+        userLoc.heading !== undefined && userLoc.heading !== 0
+          ? userLoc.heading
           : history.length > 0
           ? history[history.length - 1].heading || 0
           : 0;
@@ -555,6 +639,9 @@ export default function TrackingMap({
       `);
 
       markersRef.current[`user-${user.uid}`] = marker;
+      if ((user as any).realUid) {
+        markersRef.current[`user-${(user as any).realUid}`] = marker;
+      }
 
       if (accuracy && accuracy > 0) {
         const circle = L.circle([lat, lng], {
@@ -694,7 +781,15 @@ export default function TrackingMap({
   }, []);
 
   const compassData = getCompassDirection(activeBearing);
-  const targetHistory = selectedUser ? trajectoryHistoryRef.current[selectedUser.uid] || [] : [];
+  const selectedUserLocation = useMemo(
+    () => extractUserCoordinates(selectedUser, emergencies),
+    [selectedUser, emergencies]
+  );
+  const targetHistory = selectedUser
+    ? trajectoryHistoryRef.current[selectedUser.uid] ||
+      ((selectedUser as any).realUid ? trajectoryHistoryRef.current[(selectedUser as any).realUid] : []) ||
+      []
+    : [];
 
   return (
     <div className="relative w-full h-full min-h-[380px] rounded-2xl overflow-hidden border border-slate-700/80 shadow-md bg-slate-950 flex flex-col">
@@ -726,6 +821,38 @@ export default function TrackingMap({
 
         {/* Right Map Actions Group */}
         <div className="flex items-center gap-1.5 flex-shrink-0">
+          {/* Quick Region Jump Dropdown (from Firebase Site Config) */}
+          {quickRegions && quickRegions.length > 0 && (
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 flex-shrink-0">
+              <MapIcon className="w-3.5 h-3.5 text-red-400" />
+              <select
+                onChange={(e) => {
+                  const regId = e.target.value;
+                  if (!regId || !mapRef.current) return;
+                  const found = quickRegions.find((r) => r.id === regId);
+                  if (found) {
+                    mapRef.current.setView([found.lat, found.lng], found.zoom, {
+                      animate: true,
+                      duration: 1,
+                    });
+                  }
+                }}
+                defaultValue=""
+                className="bg-transparent text-xs text-slate-300 font-semibold focus:outline-none cursor-pointer"
+                title="Jump to Nepal Regional Command Grid"
+              >
+                <option value="" disabled className="bg-slate-900 text-slate-400">
+                  Regions ({quickRegions.length})
+                </option>
+                {quickRegions.map((reg) => (
+                  <option key={reg.id} value={reg.id} className="bg-slate-900 text-white">
+                    {reg.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Map Layer Switcher (Street vs Satellite) */}
           <button
             onClick={() => setMapLayer(mapLayer === "standard" ? "satellite" : "standard")}
@@ -792,7 +919,7 @@ export default function TrackingMap({
       <div id="leaflet-map-element" ref={containerRef} className="w-full flex-1 min-h-[300px] z-10" />
 
       {/* Bottom Live Target Telemetry & Direction HUD (Opens when a citizen is selected in Admin) */}
-      {selectedUser && selectedUser.lastLocation && (
+      {selectedUser && selectedUserLocation && (
         <div className="absolute bottom-3 left-3 right-3 z-[1000] bg-slate-900/95 border border-slate-800/90 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-white">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             {/* Target Identity & Info */}
@@ -827,7 +954,7 @@ export default function TrackingMap({
                 <div className="flex items-center gap-2 text-xs text-slate-400 font-mono mt-0.5">
                   <span>📞 {selectedUser.phone}</span>
                   <span>•</span>
-                  <span>{formatCoordinates(selectedUser.lastLocation.lat, selectedUser.lastLocation.lng)}</span>
+                  <span>{formatCoordinates(selectedUserLocation.lat, selectedUserLocation.lng)}</span>
                 </div>
               </div>
             </div>
@@ -875,12 +1002,28 @@ export default function TrackingMap({
 
               <button
                 onClick={() => {
-                  if (mapRef.current && selectedUser.lastLocation) {
-                    mapRef.current.setView(
-                      [selectedUser.lastLocation.lat, selectedUser.lastLocation.lng],
+                  setAutoFollow((prev) => !prev);
+                }}
+                className={`px-3 py-2 text-xs font-bold rounded-xl transition border flex items-center gap-1 cursor-pointer ${
+                  autoFollow
+                    ? "bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500 shadow-sm"
+                    : "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700"
+                }`}
+                title="Toggle continuous target following"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>{autoFollow ? "Following" : "Follow"}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (mapRef.current && selectedUserLocation) {
+                    mapRef.current.flyTo(
+                      [selectedUserLocation.lat, selectedUserLocation.lng],
                       16,
                       { animate: true, duration: 0.8 }
                     );
+                    setAutoFollow(true);
                   }
                 }}
                 className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl transition border border-slate-700 flex items-center gap-1 cursor-pointer"

@@ -134,3 +134,93 @@ export function formatCoordinates(lat: number, lng: number): string {
   const lngDir = lng >= 0 ? "E" : "W";
   return `${Math.abs(lat).toFixed(5)}° ${latDir}, ${Math.abs(lng).toFixed(5)}° ${lngDir}`;
 }
+
+/**
+ * Robust extractor for user coordinates across various data structures, nested devices, and emergency fallbacks
+ */
+export function extractUserCoordinates(
+  user: any,
+  emergencies: any[] = []
+): { lat: number; lng: number; accuracy?: number; speed?: number; heading?: number; timestamp?: string } | null {
+  if (!user) return null;
+
+  // 1. Direct lastLocation object
+  if (
+    user.lastLocation &&
+    typeof user.lastLocation.lat === "number" &&
+    !isNaN(user.lastLocation.lat) &&
+    typeof user.lastLocation.lng === "number" &&
+    !isNaN(user.lastLocation.lng)
+  ) {
+    return {
+      lat: user.lastLocation.lat,
+      lng: user.lastLocation.lng,
+      accuracy: user.lastLocation.accuracy || 20,
+      speed: user.lastLocation.speed || 0,
+      heading: user.lastLocation.heading || 0,
+      timestamp: user.lastLocation.timestamp || user.updatedAt,
+    };
+  }
+
+  // 2. Direct location property with lat/lng or latitude/longitude
+  if (user.location) {
+    const lat = typeof user.location.latitude === "number" ? user.location.latitude : user.location.lat;
+    const lng = typeof user.location.longitude === "number" ? user.location.longitude : user.location.lng;
+    if (typeof lat === "number" && !isNaN(lat) && typeof lng === "number" && !isNaN(lng)) {
+      return {
+        lat,
+        lng,
+        accuracy: user.location.accuracy || 20,
+        speed: user.location.speed || 0,
+        heading: user.location.heading || 0,
+        timestamp: user.location.timestamp || user.updatedAt,
+      };
+    }
+  }
+
+  // 3. Any connected device with lastLocation
+  if (user.devices && typeof user.devices === "object") {
+    const devList = Object.values(user.devices) as any[];
+    for (const dev of devList) {
+      if (
+        dev?.lastLocation &&
+        typeof dev.lastLocation.lat === "number" &&
+        !isNaN(dev.lastLocation.lat) &&
+        typeof dev.lastLocation.lng === "number" &&
+        !isNaN(dev.lastLocation.lng)
+      ) {
+        return {
+          lat: dev.lastLocation.lat,
+          lng: dev.lastLocation.lng,
+          accuracy: dev.lastLocation.accuracy || 25,
+          speed: dev.lastLocation.speed || 0,
+          heading: dev.lastLocation.heading || 0,
+          timestamp: dev.lastLocation.timestamp || dev.updatedAt,
+        };
+      }
+    }
+  }
+
+  // 4. Any emergency alert corresponding to this user
+  if (Array.isArray(emergencies) && emergencies.length > 0) {
+    const userAlert = emergencies.find(
+      (e) =>
+        e.userId === user.uid ||
+        (user.realUid && e.userId === user.realUid) ||
+        (user.phone && e.userPhone === user.phone)
+    );
+    if (userAlert?.location && typeof userAlert.location.lat === "number" && typeof userAlert.location.lng === "number") {
+      return {
+        lat: userAlert.location.lat,
+        lng: userAlert.location.lng,
+        accuracy: 25,
+        speed: 0,
+        heading: 0,
+        timestamp: userAlert.createdAt,
+      };
+    }
+  }
+
+  // 5. Default Kathmandu, Nepal coordinates
+  return { lat: 27.7172, lng: 85.324, accuracy: 50, speed: 0, heading: 0 };
+}

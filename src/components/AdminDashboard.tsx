@@ -53,6 +53,7 @@ import {
   getSiteConfigLocal,
   DEFAULT_SITE_CONFIG,
 } from "../utils/siteConfig";
+import { getThemeClasses } from "../utils/themeStyles";
 import { Clock, ArrowRightLeft, FileSpreadsheet, BarChart2, TrendingUp } from "lucide-react";
 
 interface AdminDashboardProps {
@@ -298,6 +299,26 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
 
         setUsers(uList);
         localStorage.setItem("khoji_all_users", JSON.stringify(uList));
+
+        // Keep selectedUser updated with latest streaming GPS coordinates
+        setSelectedUser((prev) => {
+          if (!prev) return null;
+          const match = uList.find(
+            (u) =>
+              u.uid === prev.uid ||
+              (prev as any).realUid === u.uid ||
+              ((u as any).realUid && (u as any).realUid === prev.uid)
+          );
+          if (!match) return prev;
+          const devId = (prev as any).deviceId;
+          return {
+            ...prev,
+            ...match,
+            lastLocation: devId && match.devices?.[devId]?.lastLocation
+              ? match.devices[devId].lastLocation
+              : match.lastLocation || prev.lastLocation,
+          };
+        });
       },
       (error) => {
         console.warn("Active users stream notice:", error);
@@ -701,13 +722,13 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
       {/* Nav */}
       <header className="sticky top-0 z-30 bg-slate-900 text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md border-b border-slate-800">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center text-white shadow-xl flex-shrink-0">
+          <div className={`w-10 h-10 ${getThemeClasses(siteConfig.themeColor).bgPrimary} rounded-xl flex items-center justify-center text-white shadow-xl flex-shrink-0 transition-colors duration-300`}>
             <Shield className="w-5 h-5" />
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-extrabold tracking-tight">
               {siteConfig.brandLogoText || "Khoji.com"}{" "}
-              <span className="text-[10px] bg-red-600 px-2 py-0.5 rounded-full uppercase ml-1 font-bold tracking-widest text-[#f8fafc]">
+              <span className={`text-[10px] ${getThemeClasses(siteConfig.themeColor).bgPrimary} px-2 py-0.5 rounded-full uppercase ml-1 font-bold tracking-widest text-[#f8fafc] transition-colors duration-300`}>
                 {siteConfig.badgeText || "Nepal Command"}
               </span>
             </h1>
@@ -1033,6 +1054,7 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
                 emergencies={emergencies}
                 selectedUser={selectedUser}
                 selectedEmergency={selectedEmergency}
+                quickRegions={siteConfig.quickRegions}
                 onSelectUser={(u) => {
                   setSelectedUser(u);
                   setSelectedEmergency(null);
@@ -1256,13 +1278,17 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
               fuzzyThreshold={0.35}
               showCategoryPills={true}
               renderItem={(user, _idx, meta) => {
-                const isActiveTarget = selectedUser?.uid === user.uid;
+                const isActiveTarget =
+                  selectedUser?.uid === user.uid ||
+                  (selectedUser && (user as any).realUid === selectedUser.uid) ||
+                  (selectedUser && (selectedUser as any).realUid === user.uid);
                 return (
                   <div
                     key={user.uid}
                     onClick={() => {
                       setSelectedUser(user);
                       setSelectedEmergency(null);
+                      addLog(`Focused master radar on [${user.fullName}].`);
                     }}
                     className={`p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between group ${
                       isActiveTarget

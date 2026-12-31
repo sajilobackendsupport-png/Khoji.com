@@ -64,6 +64,7 @@ import {
 import UserDeviceDialerModal from "./UserDeviceDialerModal";
 import { Building2 } from "lucide-react";
 import useTheme from "../hooks/useTheme";
+import { getThemeClasses } from "../utils/themeStyles";
 
 interface UserDashboardProps {
   user: UserProfile;
@@ -745,19 +746,19 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
       )}
 
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-100 px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-sm">
+      <header className="sticky top-0 z-40 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-sm transition-colors duration-300">
         <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center text-white shadow-md">
+          <div className={`w-10 h-10 ${getThemeClasses(siteConfig.themeColor).bgPrimary} rounded-xl flex items-center justify-center text-white shadow-md transition-colors duration-300`}>
             <Shield className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-1.5">
+            <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-1.5">
               <span>{siteConfig.brandLogoText || "Khoji.com"}</span>
-              <span className="text-[10px] bg-red-100 text-red-700 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+              <span className={`text-[10px] ${getThemeClasses(siteConfig.themeColor).bgLight} ${getThemeClasses(siteConfig.themeColor).textPrimary} font-bold px-2 py-0.5 rounded-full uppercase tracking-wider transition-colors duration-300`}>
                 {siteConfig.badgeText || "Live Radar"}
               </span>
             </h1>
-            <p className="text-[10px] text-slate-400 font-mono">
+            <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
               {siteConfig.siteTagline || "NEPAL CITIZEN RESCUE GRID • ACTIVE"}
             </p>
           </div>
@@ -808,6 +809,41 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
       <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Side: SOS Controls & Status */}
         <div className="lg:col-span-5 flex flex-col gap-6">
+          {/* GPS Readiness & Accuracy Banner */}
+          <div className="bg-slate-900 text-white rounded-2xl p-4 shadow-sm border border-slate-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-blue-600/30 border border-blue-500/50 flex items-center justify-center text-blue-400">
+                <LocateFixed className="w-4 h-4 animate-pulse" />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                  <span>GPS Precision Feed</span>
+                  <span className="text-[10px] px-1.5 py-0.2 bg-emerald-950 text-emerald-300 rounded font-mono border border-emerald-800">
+                    ±{location.accuracy || 15}m
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 font-mono truncate max-w-[200px] sm:max-w-xs">
+                  {location.address || "Kathmandu Valley Grid • Active"}
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                getRealLocation().then((res) => {
+                  if (res) {
+                    handleMapLocationChange(res.lat, res.lng);
+                  }
+                });
+              }}
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition shadow-sm flex items-center gap-1 cursor-pointer flex-shrink-0"
+              title="Refresh GPS location fix"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Fix GPS</span>
+            </button>
+          </div>
+
           {/* Status Display badge */}
           <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center justify-between">
             <div className="space-y-1">
@@ -1066,16 +1102,49 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
               </button>
 
               {showCrisisGuides && (
-                <div className="space-y-3 pt-2 divide-y divide-slate-100">
+                <div className="space-y-3 pt-2 divide-y divide-slate-100 dark:divide-slate-800">
                   {siteConfig.crisisGuides.map((guide) => (
-                    <div key={guide.id} className="pt-2 text-xs space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base">{guide.icon || "🛡️"}</span>
-                        <h4 className="font-bold text-slate-800">{guide.title}</h4>
+                    <div key={guide.id} className="pt-2 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base">{guide.icon || "🛡️"}</span>
+                          <h4 className="font-bold text-slate-800 dark:text-slate-200">{guide.title}</h4>
+                        </div>
+                        {guide.category && (
+                          <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                            {guide.category}
+                          </span>
+                        )}
                       </div>
-                      <p className="text-[11px] text-slate-600 whitespace-pre-line bg-slate-50 p-2.5 rounded-xl border border-slate-150">
-                        {guide.content}
-                      </p>
+                      
+                      {guide.summary && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                          {guide.summary}
+                        </p>
+                      )}
+
+                      {guide.steps && guide.steps.length > 0 && (
+                        <div className="space-y-1 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-150 dark:border-slate-800 text-[11px]">
+                          {guide.steps.map((step, idx) => (
+                            <div key={idx} className="flex items-start gap-1.5 text-slate-700 dark:text-slate-300">
+                              <span className="text-red-500 font-bold">•</span>
+                              <span>{step}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {guide.content && !guide.steps && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-line bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-150 dark:border-slate-800">
+                          {guide.content}
+                        </p>
+                      )}
+
+                      {guide.helpline && (
+                        <div className="text-[10px] text-red-600 dark:text-red-400 font-mono font-bold">
+                          🚨 Helpline: {guide.helpline}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1319,6 +1388,7 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
                 locationSource={location.source}
                 address={location.address}
                 interactive={true}
+                quickRegions={siteConfig.quickRegions}
                 onMapClick={handleMapLocationChange}
               />
             </div>

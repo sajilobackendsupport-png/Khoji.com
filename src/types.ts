@@ -101,6 +101,8 @@ export interface QuickMapRegion {
   description?: string;
 }
 
+export type MapQuickRegion = QuickMapRegion;
+
 export interface CrisisGuideItem {
   id: string;
   title: string;
