@@ -292,7 +292,7 @@ export default function TrackingMap({
 
     if (selectedUser) {
       const userLoc = extractUserCoordinates(selectedUser, emergencies);
-      if (userLoc) {
+      if (userLoc && typeof userLoc.lat === "number" && !isNaN(userLoc.lat) && isFinite(userLoc.lat) && typeof userLoc.lng === "number" && !isNaN(userLoc.lng) && isFinite(userLoc.lng)) {
         const { lat, lng } = userLoc;
         // Fly smoothly to target with higher zoom
         map.flyTo([lat, lng], 16, { animate: true, duration: 0.9 });
@@ -502,51 +502,66 @@ export default function TrackingMap({
     }
   }, [simulateLocation, activeBearing, currentHeading, accuracy, locationSource, address, interactive]);
 
-  // 5. Draw Multi-User Markers, Trajectories, and Emergencies
+  // 5. Draw Multi-User Markers, Trajectories, and Emergencies (Smart Reconciliation)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    // Clear old elements
-    (Object.values(markersRef.current) as L.Marker[]).forEach((m) => m.remove());
-    (Object.values(circlesRef.current) as L.Circle[]).forEach((c) => c.remove());
-    (Object.values(trailsRef.current) as L.Polyline[]).forEach((p) => p.remove());
-    markersRef.current = {};
-    circlesRef.current = {};
-    trailsRef.current = {};
+    // Track active keys to remove stale elements
+    const activeMarkerKeys = new Set<string>();
+    const activeCircleKeys = new Set<string>();
+    const activeTrailKeys = new Set<string>();
 
     // 1. Draw Trajectory Polylines for each user
     if (showTrails) {
       users.forEach((u) => {
         const history = trajectoryHistoryRef.current[u.uid] || [];
+        const trailKey = `trail-${u.uid}`;
         if (history.length > 1) {
+          activeTrailKeys.add(trailKey);
           const latLngs = history.map((p) => [p.lat, p.lng] as [number, number]);
           const isTarget = selectedUser?.uid === u.uid;
 
-          const polyline = L.polyline(latLngs, {
-            color: isTarget
-              ? "#6366f1"
-              : u.status === "emergency"
-              ? "#ef4444"
-              : u.status === "lost"
-              ? "#f59e0b"
-              : "#3b82f6",
-            weight: isTarget ? 4 : 2.5,
-            opacity: isTarget ? 0.85 : 0.5,
-            dashArray: isTarget ? "6, 6" : undefined,
-            smoothFactor: 1,
-          }).addTo(map);
-
-          trailsRef.current[`trail-${u.uid}`] = polyline;
+          if (trailsRef.current[trailKey]) {
+            trailsRef.current[trailKey].setLatLngs(latLngs);
+          } else {
+            const polyline = L.polyline(latLngs, {
+              color: isTarget
+                ? "#6366f1"
+                : u.status === "emergency"
+                ? "#ef4444"
+                : u.status === "lost"
+                ? "#f59e0b"
+                : "#3b82f6",
+              weight: isTarget ? 4 : 2.5,
+              opacity: isTarget ? 0.85 : 0.5,
+              dashArray: isTarget ? "6, 6" : undefined,
+              smoothFactor: 1,
+            }).addTo(map);
+            trailsRef.current[trailKey] = polyline;
+          }
         }
       });
     }
 
-    // 2. Draw Users with Directional Pointer
+    // Clean up stale trails
+    Object.keys(trailsRef.current).forEach((k) => {
+      if (!activeTrailKeys.has(k)) {
+        trailsRef.current[k].remove();
+        delete trailsRef.current[k];
+      }
+    });
+
+    // 2. Reconcile Users with Directional Pointer and Smooth Sliding
     users.forEach((user) => {
       const userLoc = extractUserCoordinates(user, emergencies);
       if (!userLoc) return;
       const { lat, lng, accuracy } = userLoc;
+      const markerKey = `user-${user.uid}`;
+      const circleKey = `user-circle-${user.uid}`;
+      activeMarkerKeys.add(markerKey);
+      if (accuracy && accuracy > 0) activeCircleKeys.add(circleKey);
+
       const isSelected =
         selectedUser?.uid === user.uid ||
         (selectedUser && (user as any).realUid === selectedUser.uid) ||
@@ -583,117 +598,174 @@ export default function TrackingMap({
 
       const compassInfo = getCompassDirection(heading);
 
-      const userDivIcon = L.divIcon({
-        className: "custom-user-tracker-marker",
-        iconSize: [48, 48],
-        iconAnchor: [24, 24],
-        html: `
-          <div class="relative w-12 h-12 flex items-center justify-center cursor-pointer transition-transform duration-300">
-            <span class="absolute inline-flex h-full w-full rounded-full ${glowClass} opacity-60"></span>
+      // If marker already exists, smoothly glide it to new lat/lng
+      if (markersRef.current[markerKey]) {
+        const existingMarker = markersRef.current[markerKey];
+        existingMarker.setLatLng([lat, lng]);
 
-            <div 
-              class="absolute inset-0 flex items-center justify-center transition-transform duration-500"
-              style="transform: rotate(${heading}deg);"
-            >
-              <div class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[14px] ${
-                isSelected ? "border-b-indigo-400" : "border-b-slate-800"
-              } -translate-y-5 filter drop-shadow-md"></div>
+        // Smoothly update orientation arrow & telemetry badge in DOM
+        const el = existingMarker.getElement();
+        if (el) {
+          const arrowEl = el.querySelector(".user-heading-arrow") as HTMLElement;
+          if (arrowEl) arrowEl.style.transform = `rotate(${heading}deg)`;
+          const badgeEl = el.querySelector(".user-heading-badge") as HTMLElement;
+          if (badgeEl) badgeEl.textContent = `${heading}° ${compassInfo.code}`;
+        }
+
+        // Update popup info
+        existingMarker.setPopupContent(`
+          <div class="p-1 min-w-48 leading-tight font-sans">
+            <div class="flex items-center gap-1.5 mb-1 bg-slate-900 text-white p-1.5 rounded-lg">
+              <span class="text-xs font-bold">${user.fullName}</span>
+              <span class="text-[9px] ml-auto px-1.5 py-0.5 rounded bg-indigo-600 text-white font-mono uppercase">${user.status}</span>
             </div>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>📞 Phone:</b> ${user.phone}</p>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>🧭 Heading:</b> ${heading}° (${compassInfo.label})</p>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>⚡ Speed:</b> ${userLoc.speed || 0} km/h</p>
+            <p class="text-[11px] text-slate-600 mb-1"><b>📍 Coordinates:</b> ${lat.toFixed(5)}, ${lng.toFixed(5)}</p>
+            <div class="text-[9px] text-slate-400 border-t pt-1 font-mono">Sync: ${new Date(
+              user.updatedAt
+            ).toLocaleTimeString()}</div>
+          </div>
+        `);
+      } else {
+        // Create new marker instance
+        const userDivIcon = L.divIcon({
+          className: "custom-user-tracker-marker smooth-marker-motion",
+          iconSize: [48, 48],
+          iconAnchor: [24, 24],
+          html: `
+            <div class="relative w-12 h-12 flex items-center justify-center cursor-pointer transition-transform duration-300">
+              <span class="absolute inline-flex h-full w-full rounded-full ${glowClass} opacity-60"></span>
 
-            <div class="relative z-10 flex items-center justify-center w-8 h-8 rounded-full ${colorClass} text-white border-2 ${
-              isSelected ? "border-indigo-200 ring-4 ring-indigo-500/40" : "border-white"
-            } shadow-lg">
-              <span class="text-xs font-bold">${statusIcon}</span>
+              <div 
+                class="user-heading-arrow absolute inset-0 flex items-center justify-center transition-transform duration-500"
+                style="transform: rotate(${heading}deg);"
+              >
+                <div class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[14px] ${
+                  isSelected ? "border-b-indigo-400" : "border-b-slate-800"
+                } -translate-y-5 filter drop-shadow-md"></div>
+              </div>
+
+              <div class="relative z-10 flex items-center justify-center w-8 h-8 rounded-full ${colorClass} text-white border-2 ${
+                isSelected ? "border-indigo-200 ring-4 ring-indigo-500/40" : "border-white"
+              } shadow-lg">
+                <span class="text-xs font-bold">${statusIcon}</span>
+              </div>
+
+              <div class="user-heading-badge absolute -bottom-2 z-20 bg-slate-950/90 text-indigo-300 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded-full border border-indigo-500/60 shadow whitespace-nowrap">
+                ${heading}° ${compassInfo.code}
+              </div>
             </div>
+          `,
+        });
 
-            ${
-              isSelected
-                ? `<div class="absolute -bottom-2 z-20 bg-slate-950/90 text-indigo-300 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded-full border border-indigo-500/60 shadow whitespace-nowrap">
-                    ${heading}° ${compassInfo.code}
-                  </div>`
-                : ""
-            }
+        const marker = L.marker([lat, lng], { icon: userDivIcon }).addTo(map);
+
+        marker.on("click", () => {
+          if (onSelectUser) onSelectUser(user);
+        });
+
+        marker.bindPopup(`
+          <div class="p-1 min-w-48 leading-tight font-sans">
+            <div class="flex items-center gap-1.5 mb-1 bg-slate-900 text-white p-1.5 rounded-lg">
+              <span class="text-xs font-bold">${user.fullName}</span>
+              <span class="text-[9px] ml-auto px-1.5 py-0.5 rounded bg-indigo-600 text-white font-mono uppercase">${user.status}</span>
+            </div>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>📞 Phone:</b> ${user.phone}</p>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>🧭 Heading:</b> ${heading}° (${compassInfo.label})</p>
+            <p class="text-[11px] text-slate-600 mb-0.5"><b>⚡ Speed:</b> ${userLoc.speed || 0} km/h</p>
+            <p class="text-[11px] text-slate-600 mb-1"><b>📍 Coordinates:</b> ${lat.toFixed(5)}, ${lng.toFixed(5)}</p>
+            <div class="text-[9px] text-slate-400 border-t pt-1 font-mono">Sync: ${new Date(
+              user.updatedAt
+            ).toLocaleTimeString()}</div>
           </div>
-        `,
-      });
+        `);
 
-      const marker = L.marker([lat, lng], { icon: userDivIcon }).addTo(map);
-
-      marker.on("click", () => {
-        if (onSelectUser) onSelectUser(user);
-      });
-
-      marker.bindPopup(`
-        <div class="p-1 min-w-48 leading-tight font-sans">
-          <div class="flex items-center gap-1.5 mb-1 bg-slate-900 text-white p-1.5 rounded-lg">
-            <span class="text-xs font-bold">${user.fullName}</span>
-            <span class="text-[9px] ml-auto px-1.5 py-0.5 rounded bg-indigo-600 text-white font-mono uppercase">${user.status}</span>
-          </div>
-          <p class="text-[11px] text-slate-600 mb-0.5"><b>📞 Phone:</b> ${user.phone}</p>
-          <p class="text-[11px] text-slate-600 mb-0.5"><b>🧭 Heading:</b> ${heading}° (${compassInfo.label})</p>
-          <p class="text-[11px] text-slate-600 mb-1"><b>📍 Lat, Lng:</b> ${lat.toFixed(5)}, ${lng.toFixed(5)}</p>
-          <div class="text-[9px] text-slate-400 border-t pt-1 font-mono">Sync: ${new Date(
-            user.updatedAt
-          ).toLocaleTimeString()}</div>
-        </div>
-      `);
-
-      markersRef.current[`user-${user.uid}`] = marker;
-      if ((user as any).realUid) {
-        markersRef.current[`user-${(user as any).realUid}`] = marker;
+        markersRef.current[markerKey] = marker;
+        if ((user as any).realUid) {
+          markersRef.current[`user-${(user as any).realUid}`] = marker;
+        }
       }
 
+      // Reconcile accuracy circle
       if (accuracy && accuracy > 0) {
-        const circle = L.circle([lat, lng], {
-          radius: Math.min(Math.max(accuracy, 10), 200),
-          color: ringColor,
-          fillColor: ringColor,
-          fillOpacity: isSelected ? 0.18 : 0.08,
-          weight: isSelected ? 2 : 1,
-        }).addTo(map);
-        circlesRef.current[`user-circle-${user.uid}`] = circle;
+        if (circlesRef.current[circleKey]) {
+          circlesRef.current[circleKey].setLatLng([lat, lng]);
+          circlesRef.current[circleKey].setRadius(Math.min(Math.max(accuracy, 10), 200));
+        } else {
+          const circle = L.circle([lat, lng], {
+            radius: Math.min(Math.max(accuracy, 10), 200),
+            color: ringColor,
+            fillColor: ringColor,
+            fillOpacity: isSelected ? 0.18 : 0.08,
+            weight: isSelected ? 2 : 1,
+          }).addTo(map);
+          circlesRef.current[circleKey] = circle;
+        }
       }
     });
 
-    // 3. Draw Active Emergencies
+    // 3. Reconcile Active Emergencies
     emergencies.forEach((alert) => {
       if (alert.status !== "active") return;
       const { lat, lng } = alert.location;
+      const emKey = `emergency-${alert.id}`;
+      activeMarkerKeys.add(emKey);
 
-      const dangerIcon = L.divIcon({
-        className: "custom-leaflet-marker",
-        iconSize: [44, 44],
-        iconAnchor: [22, 22],
-        html: `
-          <div class="relative w-11 h-11 flex items-center justify-center">
-            <span class="absolute inline-flex h-full w-full rounded-full bg-rose-600 animate-ping opacity-85"></span>
-            <div class="relative flex items-center justify-center w-8 h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-2xl">
-              <span class="text-xs font-semibold">🚨</span>
+      if (markersRef.current[emKey]) {
+        markersRef.current[emKey].setLatLng([lat, lng]);
+      } else {
+        const dangerIcon = L.divIcon({
+          className: "custom-leaflet-marker",
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+          html: `
+            <div class="relative w-11 h-11 flex items-center justify-center">
+              <span class="absolute inline-flex h-full w-full rounded-full bg-rose-600 animate-ping opacity-85"></span>
+              <div class="relative flex items-center justify-center w-8 h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-2xl">
+                <span class="text-xs font-semibold">🚨</span>
+              </div>
+              <span class="absolute -top-1 -right-1 bg-red-800 text-white text-[8px] font-bold px-1 rounded uppercase tracking-wider scale-90 border border-white">
+                ${alert.type.toUpperCase()}
+              </span>
             </div>
-            <span class="absolute -top-1 -right-1 bg-red-800 text-white text-[8px] font-bold px-1 rounded uppercase tracking-wider scale-90 border border-white">
-              ${alert.type.toUpperCase()}
-            </span>
-          </div>
-        `,
-      });
+          `,
+        });
 
-      const marker = L.marker([lat, lng], { icon: dangerIcon }).addTo(map);
-      marker.bindPopup(`
-        <div class="p-1 min-w-48 leading-tight">
-          <div class="flex items-center gap-1.5 mb-1.5 bg-rose-50 text-rose-800 p-1.5 rounded border border-rose-100">
-            <span class="text-xs font-extrabold">🚨 EMERGENCY SOS</span>
-            <span class="text-[9px] ml-auto px-1 bg-rose-600 text-white rounded uppercase font-bold tracking-widest">${alert.type}</span>
+        const marker = L.marker([lat, lng], { icon: dangerIcon }).addTo(map);
+        marker.bindPopup(`
+          <div class="p-1 min-w-48 leading-tight">
+            <div class="flex items-center gap-1.5 mb-1.5 bg-rose-50 text-rose-800 p-1.5 rounded border border-rose-100">
+              <span class="text-xs font-extrabold">🚨 EMERGENCY SOS</span>
+              <span class="text-[9px] ml-auto px-1 bg-rose-600 text-white rounded uppercase font-bold tracking-widest">${alert.type}</span>
+            </div>
+            <p class="text-[11px] text-slate-800 mb-0.5"><b>Citizen:</b> ${alert.userName}</p>
+            <p class="text-[11px] text-slate-800 mb-0.5"><b>Phone:</b> ${alert.userPhone}</p>
+            <p class="text-[11px] text-slate-600 mb-1 bg-slate-50 p-1 text-[10px] rounded italic">"${alert.details || "SOS protocol active"}"</p>
+            <div class="text-[9px] text-slate-400 font-mono mt-1">Reported: ${new Date(
+              alert.createdAt
+            ).toLocaleTimeString()}</div>
           </div>
-          <p class="text-[11px] text-slate-800 mb-0.5"><b>Citizen:</b> ${alert.userName}</p>
-          <p class="text-[11px] text-slate-800 mb-0.5"><b>Phone:</b> ${alert.userPhone}</p>
-          <p class="text-[11px] text-slate-600 mb-1 bg-slate-50 p-1 text-[10px] rounded italic">"${alert.details || "SOS protocol active"}"</p>
-          <div class="text-[9px] text-slate-400 font-mono mt-1">Reported: ${new Date(
-            alert.createdAt
-          ).toLocaleTimeString()}</div>
-        </div>
-      `);
+        `);
 
-      markersRef.current[`emergency-${alert.id}`] = marker;
+        markersRef.current[emKey] = marker;
+      }
+    });
+
+    // Remove any markers and circles that are no longer active
+    Object.keys(markersRef.current).forEach((k) => {
+      if (!activeMarkerKeys.has(k) && !k.startsWith("user-") /* keep aliases */) {
+        markersRef.current[k].remove();
+        delete markersRef.current[k];
+      }
+    });
+
+    Object.keys(circlesRef.current).forEach((k) => {
+      if (!activeCircleKeys.has(k)) {
+        circlesRef.current[k].remove();
+        delete circlesRef.current[k];
+      }
     });
   }, [users, emergencies, selectedUser, showTrails]);
 

@@ -1,7 +1,30 @@
-import React, { useState } from "react";
-import { UserProfile, EmergencyAlert, DeviceInfo } from "../types";
-import { Search, Smartphone, ShieldAlert, MapPin, Radio, CheckCircle2, Clock, RefreshCw, User, Phone, AlertTriangle } from "lucide-react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import { UserProfile, EmergencyAlert, DeviceInfo, UserLocation } from "../types";
+import {
+  Search,
+  Smartphone,
+  ShieldAlert,
+  MapPin,
+  Radio,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  User,
+  Phone,
+  AlertTriangle,
+  Play,
+  Pause,
+  Compass,
+  Activity,
+  Navigation,
+  Gauge,
+} from "lucide-react";
 import TrackingMap from "./TrackingMap";
+import {
+  LiveDeviceMotionSimulator,
+  REALISTIC_NEPAL_ROUTES,
+  MotionTransportMode,
+} from "../utils/motionBroadcaster";
 
 interface AdminLostPhoneTrackerProps {
   users: UserProfile[];
@@ -15,10 +38,59 @@ export default function AdminLostPhoneTracker({
   onResolveEmergency,
 }: AdminLostPhoneTrackerProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDeviceEntry, setSelectedDeviceEntry] = useState<{
-    user: UserProfile;
-    device: DeviceInfo;
+  const [selectedTarget, setSelectedTarget] = useState<{
+    uid: string;
+    deviceId: string;
   } | null>(null);
+  const [isSimulatingMove, setIsSimulatingMove] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState("ringroad");
+  const [selectedMode, setSelectedMode] = useState<MotionTransportMode>("vehicle");
+  const motionSimRef = useRef<LiveDeviceMotionSimulator | null>(null);
+
+  // Compute selectedDeviceEntry dynamically from latest users stream
+  const selectedDeviceEntry = useMemo(() => {
+    if (!selectedTarget) return null;
+    const u = users.find((usr) => usr.uid === selectedTarget.uid);
+    if (!u || !u.devices) return null;
+    const dev = u.devices[selectedTarget.deviceId];
+    if (!dev) return null;
+    return { user: u, device: dev };
+  }, [users, selectedTarget]);
+
+  // Clean up any running motion simulator on unmount or target shift
+  useEffect(() => {
+    return () => {
+      if (motionSimRef.current) {
+        motionSimRef.current.stop();
+        motionSimRef.current = null;
+      }
+    };
+  }, [selectedTarget?.deviceId]);
+
+  const handleToggleMotionSimulation = () => {
+    if (!selectedDeviceEntry) return;
+
+    if (isSimulatingMove) {
+      if (motionSimRef.current) {
+        motionSimRef.current.stop();
+        motionSimRef.current = null;
+      }
+      setIsSimulatingMove(false);
+    } else {
+      const sim = new LiveDeviceMotionSimulator(
+        selectedDeviceEntry.user.uid,
+        (loc: UserLocation) => {
+          // Handled via Firestore snapshot stream update
+        },
+        selectedDeviceEntry.device.deviceId,
+        selectedRoute,
+        selectedMode
+      );
+      motionSimRef.current = sim;
+      sim.start();
+      setIsSimulatingMove(true);
+    }
+  };
 
   // Collect all registered devices across all users with guaranteed unique keys
   const allRegisteredDevices: { user: UserProfile; device: DeviceInfo; uniqueKey: string }[] = [];
@@ -124,15 +196,24 @@ export default function AdminLostPhoneTracker({
               </div>
             ) : (
               filteredDevices.map(({ user: u, device: dev, uniqueKey }, idx) => {
-                const isSelected = selectedDeviceEntry?.device.deviceId === dev.deviceId && selectedDeviceEntry?.user.uid === u.uid;
+                const isSelected = selectedTarget?.deviceId === dev.deviceId && selectedTarget?.uid === u.uid;
                 const isLost = dev.status === "lost" || u.status === "lost";
                 const isOffline =
                   !dev.updatedAt || new Date().getTime() - new Date(dev.updatedAt).getTime() > 15 * 60 * 1000;
+                const devSpeed = dev.lastLocation?.speed || 0;
+                const isMoving = devSpeed > 1;
 
                 return (
                   <div
                     key={uniqueKey || `${u.uid}_${dev.deviceId}_${idx}`}
-                    onClick={() => setSelectedDeviceEntry({ user: u, device: dev })}
+                    onClick={() => {
+                      if (isSimulatingMove && motionSimRef.current) {
+                        motionSimRef.current.stop();
+                        motionSimRef.current = null;
+                        setIsSimulatingMove(false);
+                      }
+                      setSelectedTarget({ uid: u.uid, deviceId: dev.deviceId });
+                    }}
                     className={`p-4 rounded-2xl border transition cursor-pointer space-y-2.5 ${
                       isSelected
                         ? "bg-indigo-950/60 border-indigo-500 shadow-lg shadow-indigo-950/40"
@@ -151,6 +232,12 @@ export default function AdminLostPhoneTracker({
                         >
                           {isLost ? "Lost / Stolen" : "Active"}
                         </span>
+                        {isMoving && (
+                          <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded font-mono bg-indigo-950 text-indigo-300 border border-indigo-800 flex items-center gap-1 animate-pulse">
+                            <Activity className="w-2.5 h-2.5" />
+                            <span>Moving ({devSpeed} km/h)</span>
+                          </span>
+                        )}
                       </div>
                       <span
                         className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded ${
@@ -183,16 +270,31 @@ export default function AdminLostPhoneTracker({
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-xl space-y-4">
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <span>{selectedDeviceEntry.device.deviceName}</span>
-                    <span className="text-xs font-mono text-indigo-400">({selectedDeviceEntry.device.imei})</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-400 font-mono">
-                    Owner: {selectedDeviceEntry.user.fullName} ({selectedDeviceEntry.user.phone})
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <span>{selectedDeviceEntry.device.deviceName}</span>
+                      <span className="text-xs font-mono text-indigo-400">({selectedDeviceEntry.device.imei})</span>
+                    </h3>
+                    {(selectedDeviceEntry.device.lastLocation?.speed || 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-900/80 text-emerald-300 border border-emerald-700 animate-pulse">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        DEVICE IN MOTION
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                    Owner: {selectedDeviceEntry.user.fullName} ({selectedDeviceEntry.user.phone}) • UID: {selectedDeviceEntry.user.uid}
                   </p>
                 </div>
                 <button
-                  onClick={() => setSelectedDeviceEntry(null)}
+                  onClick={() => {
+                    if (isSimulatingMove && motionSimRef.current) {
+                      motionSimRef.current.stop();
+                      motionSimRef.current = null;
+                      setIsSimulatingMove(false);
+                    }
+                    setSelectedTarget(null);
+                  }}
                   className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition cursor-pointer"
                 >
                   Close Inspector
@@ -202,25 +304,30 @@ export default function AdminLostPhoneTracker({
               {/* Status Details Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="bg-slate-950 p-3 rounded-2xl border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-mono uppercase">Tracking Status</div>
-                  <div className="text-xs font-bold text-white mt-0.5">
-                    {selectedDeviceEntry.device.status === "lost" ? "🚨 Lost / Stolen" : "🟢 Normal Active"}
+                  <div className="text-[10px] text-slate-400 font-mono uppercase">Live Speed</div>
+                  <div className="text-xs font-bold text-emerald-400 font-mono mt-0.5 flex items-center gap-1">
+                    <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{selectedDeviceEntry.device.lastLocation?.speed || 0} km/h</span>
                   </div>
                 </div>
 
                 <div className="bg-slate-950 p-3 rounded-2xl border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-mono uppercase">Case ID</div>
-                  <div className="text-xs font-bold text-amber-400 font-mono mt-0.5">
-                    {selectedDeviceEntry.device.caseId || "Not Reported Lost"}
+                  <div className="text-[10px] text-slate-400 font-mono uppercase">Heading & Azimuth</div>
+                  <div className="text-xs font-bold text-indigo-400 font-mono mt-0.5 flex items-center gap-1">
+                    <Compass className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{selectedDeviceEntry.device.lastLocation?.heading || 0}°</span>
                   </div>
                 </div>
 
                 <div className="bg-slate-950 p-3 rounded-2xl border border-slate-800">
                   <div className="text-[10px] text-slate-400 font-mono uppercase">Last Location Time</div>
-                  <div className="text-xs font-bold text-slate-200 font-mono mt-0.5">
-                    {selectedDeviceEntry.device.lastLocation?.timestamp
-                      ? new Date(selectedDeviceEntry.device.lastLocation.timestamp).toLocaleTimeString()
-                      : "Unknown"}
+                  <div className="text-xs font-bold text-slate-200 font-mono mt-0.5 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                    <span>
+                      {selectedDeviceEntry.device.lastLocation?.timestamp
+                        ? new Date(selectedDeviceEntry.device.lastLocation.timestamp).toLocaleTimeString()
+                        : "Unknown"}
+                    </span>
                   </div>
                 </div>
 
@@ -233,7 +340,7 @@ export default function AdminLostPhoneTracker({
               </div>
 
               {/* Interactive Map View */}
-              <div className="h-[340px] rounded-2xl overflow-hidden border border-slate-800 relative">
+              <div className="h-[360px] rounded-2xl overflow-hidden border border-slate-800 relative">
                 <TrackingMap
                   users={[
                     {
@@ -242,7 +349,13 @@ export default function AdminLostPhoneTracker({
                     },
                   ]}
                   emergencies={emergencies}
-                  selectedUser={selectedDeviceEntry.user}
+                  selectedUser={{
+                    ...selectedDeviceEntry.user,
+                    lastLocation: selectedDeviceEntry.device.lastLocation,
+                  }}
+                  currentSpeed={selectedDeviceEntry.device.lastLocation?.speed || 0}
+                  currentHeading={selectedDeviceEntry.device.lastLocation?.heading || 0}
+                  accuracy={selectedDeviceEntry.device.lastLocation?.accuracy || 15}
                 />
               </div>
             </div>

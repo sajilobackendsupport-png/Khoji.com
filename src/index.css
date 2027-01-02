@@ -50,9 +50,11 @@ body {
 }
 
 .realtime-user-pin,
-.custom-user-tracker-marker {
+.custom-user-tracker-marker,
+.leaflet-marker-icon.smooth-marker-motion {
   will-change: transform;
   contain: layout style;
+  transition: transform 0.75s cubic-bezier(0.25, 1, 0.5, 1) !important;
 }
 
 /* Hide scrollbar utility for clean mobile scrolling tabs */

@@ -63,6 +63,11 @@ import {
   findNearestEmergencyProviders,
   NearestProviderResult,
 } from "../utils/nearestEmergencyProviders";
+import {
+  LiveDeviceMotionSimulator,
+  REALISTIC_NEPAL_ROUTES,
+  MotionTransportMode,
+} from "../utils/motionBroadcaster";
 import UserDeviceDialerModal from "./UserDeviceDialerModal";
 import { Building2 } from "lucide-react";
 import useTheme from "../hooks/useTheme";
@@ -149,7 +154,10 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
   const [message, setMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
   const [showSimControls, setShowSimControls] = useState(false);
   const [isAutoWalking, setIsAutoWalking] = useState(false);
+  const [selectedRoute, setSelectedRoute] = useState("ringroad");
+  const [selectedMode, setSelectedMode] = useState<MotionTransportMode>("vehicle");
   const autoWalkIntervalRef = useRef<any>(null);
+  const motionSimRef = useRef<LiveDeviceMotionSimulator | null>(null);
 
   const [resolvedNotice, setResolvedNotice] = useState<string | null>(
     (user as any).resolvedMessage || null
