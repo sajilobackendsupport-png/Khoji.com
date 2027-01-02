@@ -340,7 +340,7 @@ export default function AdminLostPhoneTracker({
               </div>
 
               {/* Interactive Map View */}
-              <div className="h-[360px] rounded-2xl overflow-hidden border border-slate-800 relative">
+              <div className="w-full rounded-2xl overflow-hidden border border-slate-800 relative">
                 <TrackingMap
                   users={[
                     {

@@ -1435,7 +1435,7 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
             )}
 
             {/* Interactive Leaflet Tracking Map */}
-            <div className="flex-1 min-h-[340px]">
+            <div className="w-full">
               <TrackingMap
                 simulateLocation={location}
                 currentHeading={location.heading}

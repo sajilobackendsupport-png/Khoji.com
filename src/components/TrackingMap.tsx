@@ -21,6 +21,8 @@ import {
   Pause,
   Layers,
   Maximize2,
+  Minimize2,
+  Monitor,
   MousePointer,
   Map as MapIcon,
   Target,
@@ -80,6 +82,8 @@ export default function TrackingMap({
   const [isSimulatingWalk, setIsSimulatingWalk] = useState<boolean>(false);
   const [mapLayer, setMapLayer] = useState<"standard" | "satellite">("standard");
   const [scrollZoomEnabled, setScrollZoomEnabled] = useState<boolean>(false);
+  const [screenShape, setScreenShape] = useState<"16:9" | "4:3" | "tall">("16:9");
+  const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const simWalkTimerRef = useRef<any>(null);
 
@@ -91,6 +95,28 @@ export default function TrackingMap({
   useEffect(() => {
     if (currentSpeed !== undefined) setActiveSpeed(currentSpeed);
   }, [currentSpeed]);
+
+  // Reflow Leaflet canvas cleanly whenever screen shape or fullscreen mode changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (mapRef.current) {
+        try {
+          mapRef.current.invalidateSize({ animate: true });
+        } catch {}
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [screenShape, isExpanded, selectedUser]);
+
+  // Allow Escape key to exit expanded fullscreen view
+  useEffect(() => {
+    if (!isExpanded) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsExpanded(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isExpanded]);
 
   // Handle dynamic Scroll Wheel Zoom enable/disable
   useEffect(() => {
@@ -874,11 +900,23 @@ export default function TrackingMap({
       []
     : [];
 
+  const mapFrameClass = isExpanded
+    ? "fixed inset-0 z-[9990] bg-slate-950 p-3 sm:p-5 flex flex-col"
+    : "relative w-full rounded-2xl overflow-hidden border border-slate-700/80 shadow-md bg-slate-950 flex flex-col";
+
+  const mapCanvasShapeClass = isExpanded
+    ? "w-full flex-1 min-h-[320px] z-10 rounded-b-xl overflow-hidden"
+    : screenShape === "16:9"
+    ? "w-full aspect-[4/3] sm:aspect-video min-h-[300px] max-h-[620px] z-10"
+    : screenShape === "4:3"
+    ? "w-full aspect-[4/3] min-h-[320px] max-h-[680px] z-10"
+    : "w-full aspect-[3/4] sm:aspect-[10/9] min-h-[380px] max-h-[760px] z-10";
+
   return (
-    <div className="relative w-full h-full min-h-[380px] rounded-2xl overflow-hidden border border-slate-700/80 shadow-md bg-slate-950 flex flex-col">
+    <div className={mapFrameClass}>
       {/* Integrated Dedicated Header Toolbar - Guaranteed Zero Overlaps & Smooth Responsive Scroll */}
       <div className="bg-slate-900/95 border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar z-20 flex-shrink-0">
-        {/* Left Status Group */}
+        {/* Left Status & Screen Shape Group */}
         <div className="flex items-center gap-2 flex-shrink-0">
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-950 text-white rounded-xl border border-slate-800 text-xs font-semibold shadow-inner">
             <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
@@ -887,6 +925,27 @@ export default function TrackingMap({
               {locationSource.toUpperCase()}
             </span>
           </div>
+
+          {/* Screen Shape Switcher */}
+          {!isExpanded && (
+            <div className="flex items-center bg-slate-950 p-0.5 rounded-xl border border-slate-800 flex-shrink-0" title="Choose map screen shape">
+              <Monitor className="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-1 hidden sm:block" />
+              {(["16:9", "4:3", "tall"] as const).map((shape) => (
+                <button
+                  key={shape}
+                  type="button"
+                  onClick={() => setScreenShape(shape)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer whitespace-nowrap ${
+                    screenShape === shape
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {shape === "16:9" ? "16:9 Wide" : shape === "4:3" ? "4:3 Box" : "Tall"}
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             onClick={() => setAutoFollow(!autoFollow)}
@@ -995,24 +1054,39 @@ export default function TrackingMap({
             <Footprints className="w-3.5 h-3.5" />
             <span>Trails: {showTrails ? "ON" : "OFF"}</span>
           </button>
+
+          {/* Fullscreen Watch Mode Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition border cursor-pointer flex-shrink-0 ${
+              isExpanded
+                ? "bg-rose-600 text-white border-rose-500 hover:bg-rose-500"
+                : "bg-slate-800/90 text-slate-200 border-slate-700 hover:text-white"
+            }`}
+            title={isExpanded ? "Exit fullscreen map view" : "Expand map to fullscreen for easy watching"}
+          >
+            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5 text-emerald-400" />}
+            <span>{isExpanded ? "Exit Fullscreen" : "Expand"}</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Leaflet Canvas Element */}
-      <div id="leaflet-map-element" ref={containerRef} className="w-full flex-1 min-h-[300px] z-10" />
+      {/* Main Leaflet Canvas Element with clean fixed screen aspect shape */}
+      <div id="leaflet-map-element" ref={containerRef} className={mapCanvasShapeClass} />
 
-      {/* Bottom Live Target Telemetry & Direction HUD (Opens when a citizen is selected in Admin) */}
+      {/* Docked Bottom Live Target Telemetry & Direction HUD (Sits cleanly below map so map view stays 100% clear) */}
       {selectedUser && selectedUserLocation && (
-        <div className="absolute bottom-3 left-3 right-3 z-[1000] bg-slate-900/95 border border-slate-800/90 rounded-2xl p-3.5 shadow-2xl backdrop-blur-xl text-white">
+        <div className="bg-slate-900 border-t border-slate-800 p-3.5 text-white flex-shrink-0">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             {/* Target Identity & Info */}
             <div className="flex items-center gap-3">
-              <div className="relative w-12 h-12 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-center shadow-inner flex-shrink-0">
+              <div className="relative w-11 h-11 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-center shadow-inner flex-shrink-0">
                 <div
                   className="transition-transform duration-500 flex items-center justify-center"
                   style={{ transform: `rotate(${activeBearing}deg)` }}
                 >
-                  <Compass className="w-7 h-7 text-indigo-400" />
+                  <Compass className="w-6 h-6 text-indigo-400" />
                 </div>
                 <span className="absolute -top-1 -right-1 bg-indigo-600 text-[8px] font-mono font-bold px-1 rounded text-white">
                   {compassData.code}
@@ -1034,10 +1108,10 @@ export default function TrackingMap({
                     {selectedUser.status}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-400 font-mono mt-0.5">
-                  <span>📞 {selectedUser.phone}</span>
-                  <span>•</span>
-                  <span>{formatCoordinates(selectedUserLocation.lat, selectedUserLocation.lng)}</span>
+                <div className="flex items-center gap-2 text-xs text-slate-400 font-mono mt-0.5 flex-wrap">
+                  <span>{selectedUser.phone}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{formatCoordinates(selectedUserLocation.lat, selectedUserLocation.lng)}</span>
                 </div>
               </div>
             </div>
@@ -1048,7 +1122,7 @@ export default function TrackingMap({
                 <Navigation className="w-4 h-4 text-indigo-400" />
                 <div>
                   <div className="text-[10px] text-slate-400 font-mono uppercase">Heading</div>
-                  <div className="text-xs font-bold text-slate-100 font-mono">
+                  <div className="text-xs font-bold text-slate-100 font-mono tabular-nums">
                     {activeBearing}° {compassData.label} {compassData.arrow}
                   </div>
                 </div>
@@ -1058,7 +1132,7 @@ export default function TrackingMap({
                 <Activity className="w-4 h-4 text-emerald-400" />
                 <div>
                   <div className="text-[10px] text-slate-400 font-mono uppercase">Speed</div>
-                  <div className="text-xs font-bold text-slate-100 font-mono">
+                  <div className="text-xs font-bold text-slate-100 font-mono tabular-nums">
                     {activeSpeed > 0 ? `${activeSpeed} km/h` : "Stationary (0 km/h)"}
                   </div>
                 </div>
@@ -1067,8 +1141,8 @@ export default function TrackingMap({
               <div className="bg-slate-950/80 border border-slate-800/80 px-3 py-1.5 rounded-xl hidden sm:flex items-center gap-2">
                 <Footprints className="w-4 h-4 text-amber-400" />
                 <div>
-                  <div className="text-[10px] text-slate-400 font-mono uppercase">Live Trajectory</div>
-                  <div className="text-xs font-bold text-slate-100 font-mono">
+                  <div className="text-[10px] text-slate-400 font-mono uppercase">Trajectory</div>
+                  <div className="text-xs font-bold text-slate-100 font-mono tabular-nums">
                     {targetHistory.length} Fixes
                   </div>
                 </div>
