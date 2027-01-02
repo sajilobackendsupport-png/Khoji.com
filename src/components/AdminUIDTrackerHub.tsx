@@ -166,7 +166,13 @@ export default function AdminUIDTrackerHub({
                           {user.fullName.charAt(0).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <h4 className="text-sm font-black text-white truncate">{user.fullName}</h4>
+                          <h4 
+                            onClick={() => onTrackOnRadar(user)}
+                            className="text-sm font-black text-white truncate hover:text-indigo-400 cursor-pointer transition"
+                            title="Click to view user's current location on radar map"
+                          >
+                            {user.fullName}
+                          </h4>
                           <span className="text-[11px] text-slate-400 font-mono block truncate">
                             {user.email}
                           </span>
@@ -288,7 +294,13 @@ export default function AdminUIDTrackerHub({
                     return (
                       <tr key={`${user.uid}_${idx}`} className="hover:bg-slate-800/40 transition">
                         <td className="p-3.5 font-mono text-slate-500">{idx + 1}</td>
-                        <td className="p-3.5 font-bold text-white whitespace-nowrap">{user.fullName}</td>
+                        <td 
+                          onClick={() => onTrackOnRadar(user)}
+                          className="p-3.5 font-bold text-white whitespace-nowrap hover:text-indigo-400 cursor-pointer transition"
+                          title="Click to view user's current location on radar map"
+                        >
+                          {user.fullName}
+                        </td>
                         <td className="p-3.5 font-mono text-xs text-indigo-400 select-all font-bold">
                           {user.uid}
                         </td>
