@@ -12,7 +12,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   badgeText: "Nepal Command",
   themeColor: "red",
   organizationName: "Government of Nepal - National Emergency Response Center",
-  footerNotice: "Official Emergency Response Portal • Monitored 24/7 by Nepal Police & Rapid Response Rescue",
+  footerNotice: "Khoji.com BCA Project • Developed by Nipesh Basnet & Avyash Rai • Nirvana College, Tribhuvan University • Supervisor: Sampurna Shakya",
   
   // Emergency Broadcast Banner
   bannerEnabled: false,
