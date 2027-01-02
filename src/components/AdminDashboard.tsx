@@ -29,11 +29,15 @@ import {
   Moon,
   Sun,
   Bookmark,
+  Smartphone,
+  Key,
 } from "lucide-react";
 import TrackingMap from "./TrackingMap";
 import FirebaseWebCustomizer from "./FirebaseWebCustomizer";
 import AdminUserDirectoryAndRequests from "./AdminUserDirectoryAndRequests";
 import AdminRealtimeSheetAndAnalytics from "./AdminRealtimeSheetAndAnalytics";
+import AdminLostPhoneTracker from "./AdminLostPhoneTracker";
+import AdminUIDTrackerHub from "./AdminUIDTrackerHub";
 import FuzzySearchFilter from "./FuzzySearchFilter";
 import { BookmarkButton } from "../hooks/useSavedItems";
 import useTheme from "../hooks/useTheme";
@@ -73,8 +77,10 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
   const [loading, setLoading] = useState<{ [key: string]: boolean }>({});
   const [sysLog, setSysLog] = useState<{ id: string; msg: string; time: string }[]>([]);
 
-  // Navigation View Tab: Dispatch Map vs Realtime Sheet vs Analytics vs Service Requests vs Citizen Management vs Firebase Customizer
-  const [adminViewMode, setAdminViewMode] = useState<"dispatch" | "sheet" | "analytics" | "requests" | "citizens" | "customizer">("dispatch");
+  // Navigation View Tab: Dispatch Map vs Realtime Sheet vs Analytics vs Service Requests vs Citizen Management vs Firebase Customizer vs Lost Phone Tracker vs UID Directory
+  const [adminViewMode, setAdminViewMode] = useState<
+    "dispatch" | "sheet" | "analytics" | "requests" | "citizens" | "customizer" | "lost-tracking" | "uids"
+  >("dispatch");
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(getSiteConfigLocal());
 
   // Sound & Notification state
@@ -101,13 +107,19 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
   // Derived state to flatten user profiles and their multiple devices into separate targets
   const trackedDevices = useMemo(() => {
     const devicesList: (UserProfile & { realUid: string; deviceId?: string; deviceName?: string; rawName: string })[] = [];
+    const seenUids = new Set<string>();
 
-    users.forEach((user) => {
+    users.forEach((user, uIdx) => {
       if (user.devices && Object.keys(user.devices).length > 0) {
-        Object.values(user.devices).forEach((dev: DeviceInfo) => {
+        Object.values(user.devices).forEach((dev: DeviceInfo, dIdx) => {
+          let uniqueId = `${user.uid}_${dev.deviceId || dIdx}`;
+          if (seenUids.has(uniqueId)) {
+            uniqueId = `${uniqueId}_${uIdx}_${dIdx}`;
+          }
+          seenUids.add(uniqueId);
           devicesList.push({
             ...user,
-            uid: `${user.uid}_${dev.deviceId}`, // unique tracking target key so that they plot as separate pins
+            uid: uniqueId, // unique tracking target key so that they plot as separate pins
             realUid: user.uid,
             deviceId: dev.deviceId,
             deviceName: dev.deviceName,
@@ -119,12 +131,17 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
           });
         });
       } else {
+        let uniqueId = user.uid;
+        if (seenUids.has(uniqueId)) {
+          uniqueId = `${uniqueId}_${uIdx}`;
+        }
+        seenUids.add(uniqueId);
         devicesList.push({
           ...user,
           realUid: user.uid,
           deviceName: "Primary Device",
           rawName: user.fullName,
-          uid: user.uid,
+          uid: uniqueId,
         });
       }
     });
@@ -819,6 +836,32 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
           </button>
 
           <button
+            onClick={() => setAdminViewMode("uids")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              adminViewMode === "uids"
+                ? "bg-purple-600 text-white shadow-md ring-2 ring-purple-400/40"
+                : "text-purple-300 hover:text-white hover:bg-slate-700/60"
+            }`}
+            title="Directly view and copy database User IDs (UIDs) to track any citizen"
+          >
+            <Key className="w-3.5 h-3.5 text-purple-400" />
+            <span>Citizen UIDs &amp; Copy</span>
+          </button>
+
+          <button
+            onClick={() => setAdminViewMode("lost-tracking")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              adminViewMode === "lost-tracking"
+                ? "bg-indigo-600 text-white shadow-md ring-2 ring-indigo-400/40"
+                : "text-slate-300 hover:text-white hover:bg-slate-700/60"
+            }`}
+            title="Search and track lost mobile devices by IMEI, User ID, or tracking case ID"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Lost Phone Tracker</span>
+          </button>
+
+          <button
             onClick={() => setAdminViewMode("customizer")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               adminViewMode === "customizer"
@@ -922,8 +965,33 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
         </div>
       </header>
 
-      {/* RENDER FIREBASE WEB CUSTOMIZER IF TAB IS SELECTED */}
-      {adminViewMode === "customizer" ? (
+      {/* RENDER CITIZEN UID DIRECTORY & TRACKER HUB */}
+      {adminViewMode === "uids" ? (
+        <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6">
+          <AdminUIDTrackerHub
+            users={users}
+            emergencies={emergencies}
+            onTrackOnRadar={(targetUser) => {
+              setSelectedUser(targetUser);
+              setSelectedEmergency(null);
+              setAdminViewMode("dispatch");
+              addLog(`Focused master radar on citizen UID [${targetUser.uid}] (${targetUser.fullName}).`);
+            }}
+            onTrackInLostTerminal={(targetUser) => {
+              setAdminViewMode("lost-tracking");
+              addLog(`Opened Lost Phone Tracking terminal for citizen UID [${targetUser.uid}] (${targetUser.fullName}).`);
+            }}
+          />
+        </div>
+      ) : adminViewMode === "lost-tracking" ? (
+        <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6">
+          <AdminLostPhoneTracker
+            users={users}
+            emergencies={emergencies}
+            onResolveEmergency={(alert) => resolveEmergency(alert)}
+          />
+        </div>
+      ) : adminViewMode === "customizer" ? (
         <div className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6">
           <FirebaseWebCustomizer
             currentConfig={siteConfig}
@@ -964,6 +1032,7 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
           <AdminUserDirectoryAndRequests
             users={users}
             emergencies={emergencies}
+            initialSubTab={adminViewMode === "citizens" ? "citizens" : "requests"}
             onSelectEmergency={(alert) => {
               setSelectedEmergency(alert);
               setSelectedUser(null);
@@ -1288,14 +1357,14 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
               debounceMs={250}
               fuzzyThreshold={0.35}
               showCategoryPills={true}
-              renderItem={(user, _idx, meta) => {
+              renderItem={(user, idx, meta) => {
                 const isActiveTarget =
                   selectedUser?.uid === user.uid ||
                   (selectedUser && (user as any).realUid === selectedUser.uid) ||
                   (selectedUser && (selectedUser as any).realUid === user.uid);
                 return (
                   <div
-                    key={user.uid}
+                    key={`${user.uid}_${idx}`}
                     onClick={() => {
                       setSelectedUser(user);
                       setSelectedEmergency(null);
@@ -1352,6 +1421,25 @@ export default function AdminDashboard({ adminUser, onLogout, onOpenProfileModal
                       <div className="text-[10px] text-slate-400 space-y-0.5">
                         <span className="block truncate">📞 {user.phone}</span>
                         <span className="block truncate font-mono text-[9px]">{user.email}</span>
+                      </div>
+
+                      {/* Direct Database UID with 1-click Copy */}
+                      <div className="flex items-center gap-1.5 mt-1 bg-slate-100 dark:bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700/60 max-w-full">
+                        <span className="text-[8px] font-mono font-bold text-slate-500 uppercase">UID:</span>
+                        <span className="text-[9px] font-mono text-indigo-600 dark:text-indigo-400 font-bold truncate select-all flex-1">
+                          {(user as any).realUid || user.uid}
+                        </span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigator.clipboard.writeText((user as any).realUid || user.uid);
+                            addLog(`📋 Copied database UID: ${(user as any).realUid || user.uid}`);
+                          }}
+                          className="text-[8px] font-mono px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded font-bold transition flex-shrink-0 cursor-pointer shadow-xs"
+                          title="Copy UID to clipboard"
+                        >
+                          Copy
+                        </button>
                       </div>
 
                       {isActiveTarget && (

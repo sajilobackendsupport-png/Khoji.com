@@ -35,6 +35,7 @@ import {
 interface AdminUserDirectoryAndRequestsProps {
   users: UserProfile[];
   emergencies: EmergencyAlert[];
+  initialSubTab?: "requests" | "citizens";
   onSelectEmergency: (alert: EmergencyAlert) => void;
   onSelectUser: (user: UserProfile) => void;
   onResolveEmergency: (alert: EmergencyAlert) => void;
@@ -46,6 +47,7 @@ interface AdminUserDirectoryAndRequestsProps {
 export default function AdminUserDirectoryAndRequests({
   users,
   emergencies,
+  initialSubTab = "requests",
   onSelectEmergency,
   onSelectUser,
   onResolveEmergency,
@@ -53,7 +55,13 @@ export default function AdminUserDirectoryAndRequests({
   onResetUserStatus,
   isDark = false,
 }: AdminUserDirectoryAndRequestsProps) {
-  const [subTab, setSubTab] = useState<"requests" | "citizens">("requests");
+  const [subTab, setSubTab] = useState<"requests" | "citizens">(initialSubTab);
+
+  React.useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
   const [searchQuery, setSearchQuery] = useState("");
   const [serviceFilter, setServiceFilter] = useState<"all" | EmergencyType>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "resolved">("all");
@@ -346,7 +354,7 @@ export default function AdminUserDirectoryAndRequests({
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredRequests.map((alert) => {
+                {filteredRequests.map((alert, index) => {
                   const nearestProvider = getNearestProviderForAlert(alert);
                   const createdDate = new Date(alert.createdAt);
                   const timeFormatted = createdDate.toLocaleTimeString([], {
@@ -362,7 +370,7 @@ export default function AdminUserDirectoryAndRequests({
 
                   return (
                     <div
-                      key={alert.id}
+                      key={`${alert.id}_${index}`}
                       className={`p-4 sm:p-5 rounded-2xl border transition-all ${
                         alert.status === "active"
                           ? "bg-red-50/40 dark:bg-red-950/20 border-red-300 dark:border-red-800 shadow-sm"
@@ -536,14 +544,14 @@ export default function AdminUserDirectoryAndRequests({
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredUsers.map((user) => {
+                {filteredUsers.map((user, idx) => {
                   const userRequests = emergencies.filter((e) => e.userId === user.uid);
                   const activeUserRequests = userRequests.filter((e) => e.status === "active");
                   const deviceCount = user.devices ? Object.keys(user.devices).length : 1;
 
                   return (
                     <div
-                      key={user.uid}
+                      key={`${user.uid}_${idx}`}
                       className="bg-white dark:bg-slate-850 p-5 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-sm space-y-4 hover:border-slate-300 dark:hover:border-slate-600 transition"
                     >
                       {/* Top Header: Name, Role & Status */}
@@ -576,6 +584,24 @@ export default function AdminUserDirectoryAndRequests({
                         >
                           {user.status}
                         </span>
+                      </div>
+
+                      {/* Database User ID Box (Visible Directly to Admin without Database) */}
+                      <div className="bg-slate-900 text-slate-200 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between gap-2 font-mono text-[11px]">
+                        <div className="min-w-0">
+                          <span className="text-[9px] text-slate-400 uppercase block font-bold">Database User ID (UID):</span>
+                          <strong className="text-indigo-400 font-mono tracking-tight truncate block select-all">{user.uid}</strong>
+                        </div>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(user.uid);
+                            alert(`Copied Database UID: ${user.uid}`);
+                          }}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10px] font-bold transition cursor-pointer flex-shrink-0 shadow-sm"
+                          title="Copy database User ID to clipboard"
+                        >
+                          Copy UID
+                        </button>
                       </div>
 
                       {/* Key Profile Details Grid */}

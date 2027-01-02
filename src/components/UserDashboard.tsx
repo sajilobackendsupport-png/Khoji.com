@@ -53,9 +53,11 @@ import {
   Moon,
   Sun,
   Bookmark,
+  Smartphone,
 } from "lucide-react";
 import TrackingMap from "./TrackingMap";
 import FuzzySearchFilter from "./FuzzySearchFilter";
+import LostPhoneTrackerModal from "./LostPhoneTrackerModal";
 import { BookmarkButton } from "../hooks/useSavedItems";
 import {
   findNearestEmergencyProviders,
@@ -152,6 +154,8 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
   const [resolvedNotice, setResolvedNotice] = useState<string | null>(
     (user as any).resolvedMessage || null
   );
+  const [showLostTrackerModal, setShowLostTrackerModal] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile>(user);
 
   // Subscribe to real-time site configuration from Firebase & user document updates
   useEffect(() => {
@@ -810,6 +814,15 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
             {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
           </button>
 
+          <button
+            onClick={() => setShowLostTrackerModal(true)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer shadow-sm"
+            title="Register devices, IMEI numbers, and report lost phones"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-blue-500" />
+            <span className="hidden md:inline">Lost Phone Tracker</span>
+          </button>
+
           {onOpenProfileModal && (
             <button
               onClick={onOpenProfileModal}
@@ -1439,9 +1452,9 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
               </div>
             ) : (
               <div className="space-y-3.5 max-h-[160px] overflow-y-auto">
-                {emergencies.map((alert) => (
+                {emergencies.map((alert, idx) => (
                   <div
-                    key={alert.id}
+                    key={`${alert.id}_${idx}`}
                     className="flex items-center justify-between border-b pb-3 last:border-0 last:pb-0"
                   >
                     <div className="space-y-1">
@@ -1479,6 +1492,14 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
           </div>
         </div>
       </div>
+
+      {/* Lost Phone & IMEI Tracker Modal */}
+      <LostPhoneTrackerModal
+        user={currentUser}
+        isOpen={showLostTrackerModal}
+        onClose={() => setShowLostTrackerModal(false)}
+        onProfileUpdated={(updated) => setCurrentUser(updated)}
+      />
     </div>
   );
 }

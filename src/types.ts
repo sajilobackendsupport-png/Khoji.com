@@ -16,14 +16,19 @@ export interface LocationBreadcrumb {
   timestamp: string;
 }
 
-export type UserStatus = "normal" | "lost" | "emergency";
+export type UserStatus = "normal" | "lost" | "emergency" | "recovered";
 export type UserRole = "user" | "admin";
 
 export interface DeviceInfo {
   deviceId: string;
   deviceName: string;
+  brand?: string;
+  model?: string;
+  imei?: string;
+  serialNumber?: string;
+  caseId?: string;
   lastLocation: UserLocation;
-  status: UserStatus;
+  status: UserStatus | "recovered";
   updatedAt: string;
 }
 

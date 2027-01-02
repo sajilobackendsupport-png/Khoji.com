@@ -762,7 +762,7 @@ export default function AdminRealtimeSheetAndAnalytics({
 
                     return (
                       <tr
-                        key={alert.id}
+                        key={`${alert.id}_${index}`}
                         className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors ${
                           alert.status === "active" ? "bg-red-50/30 dark:bg-red-950/15" : ""
                         }`}

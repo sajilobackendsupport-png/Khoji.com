@@ -575,9 +575,10 @@ export function FuzzySearchFilter<T extends Record<string, any> = any>({
               }
             >
               {filteredResults.map(({ item, score }, index) => {
+                const uniqueKey = item.id ? `${item.id}_${index}` : item.uid ? `${item.uid}_${index}` : `item_${index}`;
                 if (renderItem) {
                   return (
-                    <React.Fragment key={item.id || item.uid || index}>
+                    <React.Fragment key={uniqueKey}>
                       {renderItem(item, index, {
                         isFuzzyMatch: debouncedQuery.length > 0,
                         searchScore: score,
@@ -589,7 +590,7 @@ export function FuzzySearchFilter<T extends Record<string, any> = any>({
                 // Default fallback card
                 return (
                   <div
-                    key={item.id || item.uid || index}
+                    key={uniqueKey}
                     className="bg-white p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition shadow-xs flex items-start justify-between gap-3"
                   >
                     <div className="space-y-1">
