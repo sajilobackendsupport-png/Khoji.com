@@ -1,33 +1,60 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, getFirestore } from "firebase/firestore";
-
-// Web app's Firebase configuration
-const firebaseConfig = {
-  apiKey: "AIzaSyBGqt4N0Sn9Q1VK4UaQIWDeROC-HZ1B5s8",
-  authDomain: "khoji-c6605.firebaseapp.com",
-  projectId: "khoji-c6605",
-  storageBucket: "khoji-c6605.firebasestorage.app",
-  messagingSenderId: "784822413140",
-  appId: "1:784822413140:web:eb4aeedfe5345019a1cac1",
-  firestoreDatabaseId: "(default)"
-};
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
+  getFirestore,
+  doc,
+  getDocFromServer,
+} from "firebase/firestore";
+import firebaseConfig from "../firebase-applet-config.json";
 
 const app = initializeApp(firebaseConfig);
+const databaseId = firebaseConfig.firestoreDatabaseId || "(default)";
 
-// Initialize Firestore with robust multi-tab local caching and automatic offline resilience
+// Initialize Firestore with long-polling resilience (prevents WebChannel code=unavailable in sandboxed iframes/proxies)
 export const db = (() => {
   try {
-    return initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
-    });
-  } catch (e) {
-    // Fallback to standard getFirestore if already initialized or browser restricted
-    return getFirestore(app);
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      databaseId
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          localCache: memoryLocalCache(),
+          experimentalForceLongPolling: true,
+          ignoreUndefinedProperties: true,
+        },
+        databaseId
+      );
+    } catch {
+      return getFirestore(app, databaseId);
+    }
   }
 })();
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, "test", "connection"));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("the client is offline")) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
+}
+testConnection();
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

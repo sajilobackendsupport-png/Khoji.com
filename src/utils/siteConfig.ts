@@ -175,6 +175,7 @@ export function subscribeSiteConfig(
     const unsubscribe = onSnapshot(
       configDocRef,
       (snapshot) => {
+        const isFromCache = snapshot.metadata.fromCache;
         if (snapshot.exists()) {
           const remoteData = snapshot.data() as Partial<SiteConfig>;
           const merged: SiteConfig = {
@@ -195,8 +196,8 @@ export function subscribeSiteConfig(
           // Cache locally
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           onUpdate(merged);
-        } else {
-          // If Firestore document doesn't exist yet, bootstrap it with defaults
+        } else if (!isFromCache) {
+          // If Firestore document truly doesn't exist on server yet, bootstrap it with defaults
           saveSiteConfigToFirebase(DEFAULT_SITE_CONFIG, "Initial Setup").catch(() => {});
         }
       },

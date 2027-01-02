@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { UserProfile, EmergencyAlert, EmergencyType, UserStatus, SiteConfig } from "../types";
-import { collection, doc, updateDoc, addDoc, query, where, onSnapshot } from "firebase/firestore";
+import { collection, doc, updateDoc, setDoc, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { NEPAL_EMERGENCY_CONTACTS } from "../utils/nepalContacts";
 import {
@@ -172,15 +172,21 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
     });
 
     const userRef = doc(db, "users", user.uid);
-    const unsubUser = onSnapshot(userRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data() as UserProfile;
-        if (data.status) setStatus(data.status);
-        if ((data as any).resolvedNotification && (data as any).resolvedMessage) {
-          setResolvedNotice((data as any).resolvedMessage);
+    const unsubUser = onSnapshot(
+      userRef,
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() as UserProfile;
+          if (data.status) setStatus(data.status);
+          if ((data as any).resolvedNotification && (data as any).resolvedMessage) {
+            setResolvedNotice((data as any).resolvedMessage);
+          }
         }
+      },
+      (error) => {
+        console.warn("User profile stream notice:", error);
       }
-    });
+    );
 
     return () => {
       unsub();
@@ -649,7 +655,7 @@ export default function UserDashboard({ user, onLogout, onOpenProfileModal }: Us
     setActiveDialerAlert(newAlert);
 
     try {
-      await addDoc(collection(db, "emergencies"), newAlert);
+      await setDoc(doc(db, "emergencies", alertId), newAlert);
 
       const userDocRef = doc(db, "users", user.uid);
       await updateDoc(userDocRef, {
