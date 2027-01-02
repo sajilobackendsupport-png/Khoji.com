@@ -553,7 +553,7 @@ export default function TrackingMap({
     });
 
     // 2. Reconcile Users with Directional Pointer and Smooth Sliding
-    // If an admin selected a specific user, filter to show ONLY that user's location pin and trail
+    // Only render user markers when an admin explicitly selects/searches a user to track
     const targetUsersToRender = selectedUser
       ? users.filter(
           (u) =>
@@ -562,7 +562,7 @@ export default function TrackingMap({
             selectedUser.uid === (u as any).realUid ||
             (selectedUser as any).realUid === (u as any).realUid
         )
-      : users;
+      : [];
 
     targetUsersToRender.forEach((user) => {
       const userLoc = extractUserCoordinates(user, emergencies);
